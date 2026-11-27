@@ -42,6 +42,9 @@ WEB_EXTENSIONS = {
     ".sql",
     ".graphql", ".gql",
     ".json", ".yaml", ".yml", ".toml", ".xml",
+    ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd",
+    ".ini", ".cfg", ".conf", ".properties",
+    ".txt", ".md", ".env", ".lock", ".csv",
 }
 
 WEB_CONFIG_FILES = {
@@ -172,11 +175,8 @@ def build_project_inventory(workspace: Path) -> FileInventory:
             except OSError:
                 continue
 
-            # 3. Always include .env, config files, and supported web source files
-            if low_name == ".env" or low_name.startswith(".env."):
-                inventory.scannable_files.append(fpath)
-                inventory.total_scanned += 1
-            elif low_name in WEB_CONFIG_FILES or ext in WEB_EXTENSIONS or low_name == ".gitignore":
+            # 3. All non-binary code, config, script, and project files are scannable
+            if low_name == ".env" or low_name.startswith(".env.") or low_name in WEB_CONFIG_FILES or ext in WEB_EXTENSIONS or low_name == ".gitignore" or ext not in BINARY_EXTENSIONS:
                 inventory.scannable_files.append(fpath)
                 inventory.total_scanned += 1
             else:

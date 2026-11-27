@@ -59,8 +59,24 @@ export const scannerApi = {
       }),
     })
 
-    // High-speed chunked upload: 1,500 files per chunk with dual-worker concurrency
-    const chunkSize = 1500
+    // Adaptive throughput scaling for arbitrary N files (from 50 to 100,000+ files)
+    let chunkSize = 500
+    let concurrency = 2
+
+    if (fileArray.length > 50000) {
+      chunkSize = 2500
+      concurrency = 4
+    } else if (fileArray.length > 10000) {
+      chunkSize = 1500
+      concurrency = 3
+    } else if (fileArray.length > 1000) {
+      chunkSize = 750
+      concurrency = 2
+    } else {
+      chunkSize = 250
+      concurrency = 2
+    }
+
     const batches: File[][] = []
     for (let i = 0; i < fileArray.length; i += chunkSize) {
       batches.push(fileArray.slice(i, i + chunkSize))
@@ -68,7 +84,6 @@ export const scannerApi = {
 
     let uploadedCount = 0
     let activeBatchIndex = 0
-    const concurrency = 2
 
     const uploadWorker = async (): Promise<void> => {
       while (activeBatchIndex < batches.length) {

@@ -38,7 +38,7 @@ def _run_scan_in_background(scan_id: str, workspace_path: str) -> None:
 
 class ChunkedUploadInitRequest(BaseModel):
     target_label: str = Field(default="uploaded_folder", max_length=255)
-    total_files: int = Field(ge=1, le=200000)
+    total_files: int = Field(ge=1, le=500000)
 
 
 def _format_upload_label(files: list[UploadFile]) -> str:

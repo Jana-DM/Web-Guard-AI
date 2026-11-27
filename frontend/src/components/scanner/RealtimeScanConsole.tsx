@@ -67,10 +67,10 @@ export const RealtimeScanConsole: React.FC<RealtimeScanConsoleProps> = ({
 
   const totalFilesCount = files.length || 0
 
-  // Dynamic ETA: Web projects finish in 10-30s; huge repos in 1-2 mins (well under 5-10m limit)
+  // Adaptive ETA for arbitrary N files (from 50 files to 100,000+ files)
   const estimatedTotalSec = Math.max(
-    15,
-    Math.min(180, Math.round(10 + (totalFilesCount > 0 ? totalFilesCount * 0.05 : 15)))
+    12,
+    Math.min(300, Math.round(8 + (totalFilesCount > 0 ? totalFilesCount * 0.0025 : 10)))
   )
   const remainingSec = isDone
     ? 0
