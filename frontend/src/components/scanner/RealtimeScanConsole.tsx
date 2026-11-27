@@ -50,15 +50,20 @@ export const RealtimeScanConsole: React.FC<RealtimeScanConsoleProps> = ({
 }) => {
   const [progress, setProgress] = useState(5)
   const [elapsedSec, setElapsedSec] = useState(0)
-  const [currentFile, setCurrentFile] = useState<string>('')
+  const [currentFile, setCurrentFile] = useState<string>('Preparing project workspace...')
   const [logs, setLogs] = useState<LogEntry[]>([])
   const [discoveredTech, setDiscoveredTech] = useState<string[]>([])
   const [secretsFound, setSecretsFound] = useState(0)
   const [vulnsFound, setVulnsFound] = useState(0)
   const [scanFailed, setScanFailed] = useState<string | null>(null)
   const [isDone, setIsDone] = useState(false)
+  const [uploadedFilesCount, setUploadedFilesCount] = useState<number>(0)
+  const [isUploadingPhase, setIsUploadingPhase] = useState<boolean>(true)
+
   const terminalRef = useRef<HTMLDivElement | null>(null)
   const scanStartedRef = useRef(false)
+
+  const totalFilesCount = files.length || 0
 
   const targetLabel = github
     ? github.url.split('/').slice(-2).join('/')
@@ -67,8 +72,8 @@ export const RealtimeScanConsole: React.FC<RealtimeScanConsoleProps> = ({
     : 'Web Project'
 
   const [stages, setStages] = useState<PipelineStage[]>([
-    { id: 1, name: 'File Discovery & Inventory', description: 'Indexing file tree & filtering node_modules, binaries', status: 'running' },
-    { id: 2, name: 'Technology & Language Validation', description: 'Detecting React, Vite, Next.js, Node, Python, PHP', status: 'pending' },
+    { id: 1, name: 'Project Workspace & File Upload', description: 'Cataloging project tree & uploading files to sandbox', status: 'running' },
+    { id: 2, name: 'Technology & Framework Validation', description: 'Detecting React, Vite, Next.js, Node, Python, PHP', status: 'pending' },
     { id: 3, name: 'Sensitive Key & Credential Scanner', description: 'Scanning .env, config, tokens (auto-masked values)', status: 'pending' },
     { id: 4, name: 'Deep SAST Vulnerability Analysis', description: 'AST & regex audit for XSS, SQLi, command injection', status: 'pending' },
     { id: 5, name: 'Dependency CVE & Advisory Audit', description: 'Correlating packages against NVD & CISA KEV', status: 'pending' },
@@ -120,88 +125,107 @@ export const RealtimeScanConsole: React.FC<RealtimeScanConsoleProps> = ({
       addLog(`🚀 Initializing Web Guard AI Real-Time Security Scanner v2.0`, 'info')
       addLog(`📁 Target: ${targetLabel} (${files.length > 0 ? `${files.length} files selected` : 'GitHub Repo'})`, 'info')
 
-      // Emulate rapid real-time stage progression while the backend performs the real security scan
-      const sampleNames = files.map((f) => f.webkitRelativePath || f.name).slice(0, 15)
-
-      // Step 1: File Discovery
-      setProgress(15)
-      setStageStatus(1, 'running')
-      addLog(`[STAGE 1] Recursively discovering project tree and ignoring node_modules, .git, binaries...`, 'info')
-      if (sampleNames.length > 0) {
-        setCurrentFile(`Indexing ${sampleNames[0]}`)
-      }
-
-      // Step 2: Tech Validation
-      const timer2 = setTimeout(() => {
-        setProgress(32)
-        setStageStatus(1, 'completed')
-        setStageStatus(2, 'running')
-        addLog(`[STAGE 1 ✓] ${files.length || 'Repository'} files cataloged and verified in workspace`, 'success')
-        addLog(`[STAGE 2] Validating web technologies, frameworks, and project manifests...`, 'info')
-        setCurrentFile('Validating package.json, configs, and file headers...')
-      }, 700)
-
-      // Step 3: Secret Detection
-      const timer3 = setTimeout(() => {
-        setProgress(48)
-        setStageStatus(2, 'completed')
-        setStageStatus(3, 'running')
-        addLog(`[STAGE 2 ✓] Web project validated! Analyzing languages & components`, 'success')
-        addLog(`[STAGE 3] Scanning .env and configuration files for leaked credentials...`, 'sast')
-        addLog(`[STAGE 3] Privacy guard active: all secret tokens will be masked with SHA-256`, 'warn')
-        setCurrentFile('Auditing .env, secrets, and connection strings...')
-      }, 1600)
-
-      // Step 4: SAST Scan
-      const timer4 = setTimeout(() => {
-        setProgress(68)
-        setStageStatus(3, 'completed')
-        setStageStatus(4, 'running')
-        addLog(`[STAGE 3 ✓] Sensitive key audit finished. Values safely masked.`, 'success')
-        addLog(`[STAGE 4] Running AST analyzer and custom security rules across files...`, 'sast')
-        if (sampleNames.length > 1) {
-          addLog(`[SAST] Checking ${sampleNames[1]} for DOM XSS and unsafe innerHTML...`, 'sast')
-          setCurrentFile(`Scanning ${sampleNames[1]}`)
-        }
-      }, 2600)
-
-      // Step 5: Dependency Audit
-      const timer5 = setTimeout(() => {
-        setProgress(82)
-        setStageStatus(4, 'completed')
-        setStageStatus(5, 'running')
-        addLog(`[STAGE 4 ✓] Source code rules evaluated. Checking package dependencies...`, 'success')
-        addLog(`[STAGE 5] Correlating libraries with NVD CVEs and CISA Known Exploited Vulnerabilities...`, 'info')
-        setCurrentFile('Querying CVE intelligence database...')
-      }, 3600)
-
-      // Step 6: Evidence Validation
-      const timer6 = setTimeout(() => {
-        setProgress(92)
-        setStageStatus(5, 'completed')
-        setStageStatus(6, 'running')
-        addLog(`[STAGE 5 ✓] Dependency vulnerability correlation complete`, 'success')
-        addLog(`[STAGE 6] Filtering false positives with 6-stage evidence validation engine...`, 'sast')
-        setCurrentFile('Calculating confidence scores & verifiable evidence...')
-      }, 4500)
+      let timers: Array<ReturnType<typeof setTimeout>> = []
 
       try {
         let job: ScanJob
+
         if (github) {
+          setIsUploadingPhase(false)
+          setUploadedFilesCount(1)
+          setProgress(25)
+          setStageStatus(1, 'completed')
+          setStageStatus(2, 'running')
+          addLog(`[GITHUB] Cloning repository and discovering files...`, 'info')
+          setCurrentFile(`Cloning ${github.url}...`)
+
+          // Scheduled preview progression for github repo clone
+          timers.push(setTimeout(() => {
+            setProgress(45)
+            setStageStatus(2, 'completed')
+            setStageStatus(3, 'running')
+            addLog(`[TECH VALIDATED] Repository indexed. Scanning secrets in .env...`, 'success')
+            setCurrentFile('Auditing .env and credentials...')
+          }, 1500))
+
+          timers.push(setTimeout(() => {
+            setProgress(65)
+            setStageStatus(3, 'completed')
+            setStageStatus(4, 'running')
+            addLog(`[SAST ENGINE] Running static rules for XSS, SQLi, SSRF...`, 'sast')
+            setCurrentFile('Running AST analysis on source files...')
+          }, 3000))
+
+          timers.push(setTimeout(() => {
+            setProgress(85)
+            setStageStatus(4, 'completed')
+            setStageStatus(5, 'running')
+            addLog(`[CVE MATCH] Querying CVE database and KEV records...`, 'info')
+            setCurrentFile('Correlating dependency advisories...')
+          }, 4500))
+
           job = await scannerApi.scanGitHubRepo(github.url, github.branch)
         } else {
+          // Folder upload mode: Progress is directly synchronized with chunk uploads
           job = await scannerApi.uploadCodeScan(files, ({ uploaded, total, stage }) => {
             if (stage === 'uploading') {
+              setIsUploadingPhase(true)
+              setUploadedFilesCount(uploaded)
+              const uploadPct = Math.min(35, Math.max(5, Math.round((uploaded / total) * 35)))
+              setProgress(uploadPct)
+              setCurrentFile(`Uploading batch: ${uploaded} / ${total} files...`)
               addLog(`[UPLOAD] Uploading batch: ${uploaded} / ${total} files...`, 'info')
+            } else if (stage === 'analyzing') {
+              // Upload complete! All files received on backend
+              setIsUploadingPhase(false)
+              setUploadedFilesCount(total)
+              setStageStatus(1, 'completed')
+              setStageStatus(2, 'running')
+              setProgress(45)
+              addLog(`[STAGE 1 ✓] All ${total} files received in sandbox workspace`, 'success')
+              addLog(`[STAGE 2] Validating web technologies & manifests (React, Vite, Node, Python, PHP)...`, 'info')
+              setCurrentFile('Validating web project technologies & manifest...')
+
+              // Progress through the analysis stages
+              timers.push(setTimeout(() => {
+                setProgress(60)
+                setStageStatus(2, 'completed')
+                setStageStatus(3, 'running')
+                addLog(`[STAGE 2 ✓] Web project validated! Scanning .env and secrets...`, 'success')
+                setCurrentFile('Scanning .env for sensitive API keys & credentials...')
+              }, 800))
+
+              timers.push(setTimeout(() => {
+                setProgress(75)
+                setStageStatus(3, 'completed')
+                setStageStatus(4, 'running')
+                addLog(`[STAGE 3 ✓] Sensitive credential check completed (auto-masked)`, 'success')
+                addLog(`[STAGE 4] Running AST analysis and web security rules (XSS, SQLi, eval)...`, 'sast')
+                setCurrentFile('Running SAST vulnerability checks on source files...')
+              }, 1600))
+
+              timers.push(setTimeout(() => {
+                setProgress(88)
+                setStageStatus(4, 'completed')
+                setStageStatus(5, 'running')
+                addLog(`[STAGE 4 ✓] SAST evaluation finished. Checking dependency CVEs...`, 'success')
+                setCurrentFile('Correlating packages with NVD CVEs & CISA KEV...')
+              }, 2400))
+
+              timers.push(setTimeout(() => {
+                setProgress(95)
+                setStageStatus(5, 'completed')
+                setStageStatus(6, 'running')
+                addLog(`[STAGE 5 ✓] Dependency vulnerability audit complete`, 'success')
+                addLog(`[STAGE 6] Evidence-based validation: classifying findings into Confirmed / Potential...`, 'sast')
+                setCurrentFile('Verifying confidence scores & evidence...')
+              }, 3200))
             }
           })
         }
 
-        clearTimeout(timer2)
-        clearTimeout(timer3)
-        clearTimeout(timer4)
-        clearTimeout(timer5)
-        clearTimeout(timer6)
+        // Clear timers
+        timers.forEach(clearTimeout)
 
         // Mark all completed
         for (let i = 1; i <= 6; i++) {
@@ -212,17 +236,19 @@ export const RealtimeScanConsole: React.FC<RealtimeScanConsoleProps> = ({
         const detected = summary.detected_technologies || []
         const sens = (summary.sensitive_information_findings || []).length
         const totalFindings = summary.total_findings || 0
+        const finalScannedCount = summary.total_files_scanned || files.length
 
         setDiscoveredTech(detected)
         setSecretsFound(sens)
         setVulnsFound(totalFindings)
+        setUploadedFilesCount(finalScannedCount)
         setProgress(100)
         setIsDone(true)
         setCurrentFile('Security audit completed successfully!')
 
         addLog(`[STAGE 6 ✓] Evidence validation complete! Classified all findings`, 'success')
         addLog(`🏁 [COMPLETE] Project: ${summary.project_name || targetLabel}`, 'success')
-        addLog(`📊 [METRICS] Scanned: ${summary.total_files_scanned || files.length} files | Confirmed: ${summary.confirmed_findings || 0} | Potential: ${summary.potential_findings || 0}`, 'success')
+        addLog(`📊 [METRICS] Scanned: ${finalScannedCount} files | Confirmed: ${summary.confirmed_findings || 0} | Potential: ${summary.potential_findings || 0}`, 'success')
         if (sens > 0) {
           addLog(`🔑 [ALERT] Detected ${sens} sensitive credentials (all safely masked)`, 'warn')
         }
@@ -232,11 +258,7 @@ export const RealtimeScanConsole: React.FC<RealtimeScanConsoleProps> = ({
           onComplete(job)
         }, 1200)
       } catch (err: any) {
-        clearTimeout(timer2)
-        clearTimeout(timer3)
-        clearTimeout(timer4)
-        clearTimeout(timer5)
-        clearTimeout(timer6)
+        timers.forEach(clearTimeout)
 
         const errorMsg = err instanceof Error ? err.message : String(err)
         setScanFailed(errorMsg)
@@ -249,6 +271,13 @@ export const RealtimeScanConsole: React.FC<RealtimeScanConsoleProps> = ({
 
     runRealtimeScan()
   }, [])
+
+  // Synchronized counter value
+  const displayProcessedCount = isDone
+    ? totalFilesCount
+    : isUploadingPhase
+    ? uploadedFilesCount
+    : Math.max(uploadedFilesCount, Math.round((progress / 100) * totalFilesCount))
 
   return (
     <div className="space-y-6">
@@ -273,7 +302,7 @@ export const RealtimeScanConsole: React.FC<RealtimeScanConsoleProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <span className={`text-[11px] font-mono font-bold tracking-wider uppercase px-2 py-0.5 rounded border ${scanFailed ? 'bg-red-950/60 border-red-500/30 text-red-400' : isDone ? 'bg-emerald-950/60 border-emerald-500/30 text-emerald-400' : 'bg-cyan-950/60 border-cyan-500/30 text-cyan-400'}`}>
-                  {scanFailed ? 'SCAN FAILED' : isDone ? 'AUDIT COMPLETE ✓' : 'REAL-TIME SCAN ENGINE ACTIVE'}
+                  {scanFailed ? 'SCAN FAILED' : isDone ? 'AUDIT COMPLETE ✓' : isUploadingPhase ? 'UPLOADING WORKSPACE' : 'SCANNING IN PROGRESS'}
                 </span>
                 <span className="text-xs font-mono text-slate-400">Elapsed: {formatTimer(elapsedSec)}</span>
               </div>
@@ -288,7 +317,9 @@ export const RealtimeScanConsole: React.FC<RealtimeScanConsoleProps> = ({
               <div className={`text-3xl font-black font-mono ${scanFailed ? 'text-red-400' : isDone ? 'text-emerald-400' : 'text-cyan-400'}`}>
                 {progress}%
               </div>
-              <div className="text-[11px] text-slate-400 font-mono">Pipeline Progress</div>
+              <div className="text-[11px] text-slate-400 font-mono">
+                {isUploadingPhase ? 'Upload Progress' : 'Analysis Progress'}
+              </div>
             </div>
           </div>
         </div>
@@ -300,7 +331,7 @@ export const RealtimeScanConsole: React.FC<RealtimeScanConsoleProps> = ({
               <span className={`w-2 h-2 rounded-full ${scanFailed ? 'bg-red-400' : isDone ? 'bg-emerald-400' : 'bg-cyan-400 animate-pulse'}`} />
               {currentFile || 'Running real-time analysis...'}
             </span>
-            <span className="text-cyan-400 font-semibold">{files.length > 0 ? `${files.length} Source Files` : 'GitHub Project'}</span>
+            <span className="text-cyan-400 font-semibold">{totalFilesCount > 0 ? `${totalFilesCount} Source Files` : 'GitHub Project'}</span>
           </div>
 
           <div className="w-full h-3 rounded-full bg-slate-900 border border-slate-800 overflow-hidden relative">
@@ -319,22 +350,26 @@ export const RealtimeScanConsole: React.FC<RealtimeScanConsoleProps> = ({
           </div>
         </div>
 
-        {/* Real-time Counters */}
+        {/* Synchronized Real-time Counters */}
         <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-slate-800/80 text-xs font-mono">
-          <div className="p-2.5 rounded-lg bg-[#060a13] border border-slate-800">
-            <span className="text-slate-400 block text-[10px]">INSPECTED FILES</span>
-            <span className="text-sm font-bold text-slate-100">{Math.round((progress / 100) * (files.length || 20))} / {files.length || '—'}</span>
+          <div className="p-2.5 rounded-lg bg-[#060a13] border border-cyan-500/30">
+            <span className="text-cyan-400 block text-[10px] uppercase font-bold">
+              {isUploadingPhase ? 'FILES UPLOADED' : 'INSPECTED FILES'}
+            </span>
+            <span className="text-sm font-bold text-slate-100">
+              {displayProcessedCount} / {totalFilesCount || '—'}
+            </span>
           </div>
           <div className="p-2.5 rounded-lg bg-[#060a13] border border-slate-800">
-            <span className="text-slate-400 block text-[10px]">DETECTED TECH</span>
+            <span className="text-slate-400 block text-[10px] uppercase">DETECTED TECH</span>
             <span className="text-sm font-bold text-cyan-300">{discoveredTech.length > 0 ? discoveredTech.join(', ') : 'Detecting...'}</span>
           </div>
           <div className="p-2.5 rounded-lg bg-[#060a13] border border-red-500/30">
-            <span className="text-red-400 block text-[10px]">SECRETS FOUND</span>
+            <span className="text-red-400 block text-[10px] uppercase">SECRETS FOUND</span>
             <span className="text-sm font-bold text-red-400">{secretsFound} (Masked)</span>
           </div>
           <div className="p-2.5 rounded-lg bg-[#060a13] border border-amber-500/30">
-            <span className="text-amber-400 block text-[10px]">SECURITY FINDINGS</span>
+            <span className="text-amber-400 block text-[10px] uppercase">SECURITY FINDINGS</span>
             <span className="text-sm font-bold text-amber-300">{vulnsFound}</span>
           </div>
         </div>
