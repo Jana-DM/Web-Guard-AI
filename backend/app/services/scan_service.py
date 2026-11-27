@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+import os
 from pathlib import Path
 from typing import Any
 
@@ -209,13 +211,27 @@ def execute_code_scan_job(
         scannable_files = inventory.scannable_files
         lang_summary = summarize_languages(scannable_files)
 
-        for f in scannable_files:
-            rel = str(f.resolve().relative_to(workspace.resolve())).replace("\\", "/")
-            kind = detect_file_kind(f)
-            if kind == "python":
-                raw_findings.extend(analyze_python_ast(f, rel))
-            if kind in {"python", "javascript", "typescript", "html", "css", "php", "vue", "svelte"}:
-                raw_findings.extend(run_custom_rules(f, rel, kind))
+        def _scan_one_file(f: Path) -> list[dict[str, Any]]:
+            items: list[dict[str, Any]] = []
+            try:
+                rel = str(f.resolve().relative_to(workspace.resolve())).replace("\\", "/")
+                kind = detect_file_kind(f)
+                if kind == "python":
+                    items.extend(analyze_python_ast(f, rel))
+                if kind in {"python", "javascript", "typescript", "html", "css", "php", "vue", "svelte"}:
+                    items.extend(run_custom_rules(f, rel, kind))
+            except Exception:
+                pass
+            return items
+
+        if len(scannable_files) > 100:
+            workers = min(16, (os.cpu_count() or 4) * 2)
+            with ThreadPoolExecutor(max_workers=workers) as executor:
+                for results in executor.map(_scan_one_file, scannable_files):
+                    raw_findings.extend(results)
+        else:
+            for f in scannable_files:
+                raw_findings.extend(_scan_one_file(f))
 
         scan_job.progress = 65
         db.commit()

@@ -99,9 +99,6 @@ async function readFileSystemEntry(entry: any, basePath = ''): Promise<File[]> {
       }, () => resolve([]))
     })
   } else if (entry.isDirectory) {
-    if (isIgnoredSystemSegment(entry.name)) {
-      return []
-    }
     const dirReader = entry.createReader()
     const collected: any[] = []
 
@@ -119,9 +116,7 @@ async function readFileSystemEntry(entry: any, basePath = ''): Promise<File[]> {
     const allEntries = await readBatch()
     const nextPath = basePath ? `${basePath}/${entry.name}` : entry.name
     const results = await Promise.all(
-      allEntries
-        .filter((subEntry) => !isIgnoredSystemSegment(subEntry.name))
-        .map((subEntry) => readFileSystemEntry(subEntry, nextPath))
+      allEntries.map((subEntry) => readFileSystemEntry(subEntry, nextPath))
     )
     return results.flat()
   }
@@ -148,12 +143,6 @@ export const CodeUploadDropzone: React.FC<{
     let excluded = 0
 
     for (const file of allFiles) {
-      const relPath = getRelPath(file)
-      const parts = relPath.split('/')
-      if (parts.some(isIgnoredSystemSegment) || relPath.includes('/node_modules/') || relPath.includes('/.git/') || relPath.includes('/dist/') || relPath.includes('/build/')) {
-        excluded++
-        continue
-      }
       if (isScannableSourceOrConfig(file)) {
         scannableFiles.push(file)
       } else {

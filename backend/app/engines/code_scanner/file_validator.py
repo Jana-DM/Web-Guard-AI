@@ -26,14 +26,16 @@ def append_files_to_workspace(
     workspace: Path,
     files: list[tuple[str, bytes]],
     cleanup_on_error: bool = False,
-) -> None:
+    current_size: int = 0,
+) -> int:
     """
     Write uploaded source files, configs, and ZIP archives safely into the isolated workspace.
     Preserves all original files (including .env and hidden configs) without modification.
+    Uses accumulated size rather than expensive disk re-traversal for blazing performance.
     """
     settings = get_settings()
     max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
-    total_written = _workspace_bytes(workspace)
+    total_written = current_size
 
     for filename, content in files:
         rel_name = Path(filename).name if "/" not in filename and "\\" not in filename else filename
@@ -60,6 +62,8 @@ def append_files_to_workspace(
 
         safe_target.parent.mkdir(parents=True, exist_ok=True)
         safe_target.write_bytes(content)
+
+    return total_written
 
 
 def prepare_upload_workspace(files: list[tuple[str, bytes]]) -> Path:

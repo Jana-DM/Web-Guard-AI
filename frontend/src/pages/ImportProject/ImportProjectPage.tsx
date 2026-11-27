@@ -13,37 +13,26 @@ import { ErrorBanner } from '../../components/common/UIPrimitives'
 import { useScanPipeline } from '../../contexts/ScanPipelineContext'
 
 // ── file helpers ─────────────────────────────────────────────────────────────
-const CODE_EXTS = new Set([
-  '.html','.htm','.css','.scss','.sass','.less',
-  '.js','.jsx','.mjs','.cjs','.ts','.tsx',
-  '.py','.php','.vue','.svelte','.astro','.ejs','.hbs','.pug',
-  '.jsp','.asp','.aspx','.java','.go','.rb','.sql',
-  '.graphql','.gql','.json','.yaml','.yml','.toml','.xml',
-  '.txt','.md','.gitignore','.env',
-])
-const CONFIG_NAMES = new Set([
-  'package.json','package-lock.json','pnpm-lock.yaml','yarn.lock',
-  'tsconfig.json','jsconfig.json','composer.json','requirements.txt',
-  'pyproject.toml','pipfile','pom.xml','build.gradle',
-  'dockerfile','docker-compose.yml','docker-compose.yaml','.gitignore','.env',
-])
-const SKIP_DIRS = new Set([
-  '.git','node_modules','.venv','venv','env','__pycache__',
-  'dist','build','.next','.nuxt','site-packages','.pytest_cache','.mypy_cache','.tox','coverage',
+const BINARY_MEDIA_EXTS = new Set([
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.bmp', '.tiff', '.tif',
+  '.mp4', '.mkv', '.avi', '.mov', '.wmv', '.webm', '.flv', '.m4v', '.3gp',
+  '.mp3', '.wav', '.flac', '.aac', '.ogg',
+  '.exe', '.dll', '.so', '.dylib', '.bin', '.woff', '.woff2', '.ttf', '.eot', '.otf',
+  '.pyc', '.pyo', '.pyd', '.class',
 ])
 
-function isSkipDir(seg: string) {
-  return SKIP_DIRS.has(seg) || seg.startsWith('.venv') || seg.startsWith('venv')
-}
 function getRelPath(file: File): string {
   return ((file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name).replace(/\\/g, '/')
 }
+
 function isScannable(file: File): boolean {
   const low = file.name.toLowerCase()
-  if (CONFIG_NAMES.has(low) || low.startsWith('.env.')) return true
   const dot = low.lastIndexOf('.')
-  return dot !== -1 && CODE_EXTS.has(low.slice(dot))
+  if (dot === -1) return true
+  const ext = low.slice(dot)
+  return !BINARY_MEDIA_EXTS.has(ext)
 }
+
 async function readEntry(entry: any, base = ''): Promise<File[]> {
   if (entry.isFile) {
     return new Promise(resolve =>
@@ -54,10 +43,7 @@ async function readEntry(entry: any, base = ''): Promise<File[]> {
       }, () => resolve([]))
     )
   } else if (entry.isDirectory) {
-    // CRITICAL OPTIMIZATION: Never traverse node_modules, .git, .venv, or build folders
-    if (isSkipDir(entry.name)) {
-      return []
-    }
+    // Read all directories to inspect all project files and dependencies
     const reader = entry.createReader()
     const all: any[] = []
     const readBatch = async (): Promise<any[]> => {
@@ -68,9 +54,7 @@ async function readEntry(entry: any, base = ''): Promise<File[]> {
     const entries = await readBatch()
     const nextBase = base ? `${base}/${entry.name}` : entry.name
     const nested = await Promise.all(
-      entries
-        .filter((e: any) => !isSkipDir(e.name))
-        .map((e: any) => readEntry(e, nextBase))
+      entries.map((e: any) => readEntry(e, nextBase))
     )
     return nested.flat()
   }
@@ -101,7 +85,7 @@ export const ImportProjectPage: React.FC = () => {
   // ── process dropped/picked files ──────────────────────────────────────────
   const processFiles = async (all: File[], isFolder: boolean) => {
     setIsReadingFolder(true)
-    setReadingStatusText(`Cataloging ${all.length} files and filtering system folders...`)
+    setReadingStatusText(`Cataloging all ${all.length} files across project...`)
 
     // Allow UI to render the loading spinner
     await new Promise((resolve) => setTimeout(resolve, 80))
@@ -110,19 +94,15 @@ export const ImportProjectPage: React.FC = () => {
       const scannable: File[] = []
       let skip = 0
       for (const f of all) {
-        const rel = getRelPath(f)
-        const parts = rel.split('/')
-        // ALWAYS exclude node_modules, .git, .venv, dist, build, etc.
-        if (parts.some(isSkipDir) || rel.includes('/node_modules/') || rel.includes('/.git/') || rel.includes('/dist/')) {
+        if (isScannable(f)) {
+          scannable.push(f)
+        } else {
           skip++
-          continue
         }
-        if (isScannable(f)) scannable.push(f)
-        else skip++
       }
       setExcluded(skip)
       if (!scannable.length) {
-        setError(`No web source files found (${all.length} files scanned, ${skip} non-code/system files skipped). Select a web development project folder.`)
+        setError(`No scannable code or config files found (${all.length} files scanned, ${skip} binary media skipped). Select a web development project folder.`)
         setFiles([])
         setFolderLabel(null)
         return
@@ -130,7 +110,7 @@ export const ImportProjectPage: React.FC = () => {
       const first = getRelPath(scannable[0])
       const folder = first.includes('/') ? first.split('/')[0] : null
       setFolderLabel(folder
-        ? `${folder}  ·  ${scannable.length} source files  ·  ${skip} system/binary skipped`
+        ? `${folder}  ·  ${scannable.length} files ready to scan${skip > 0 ? `  ·  ${skip} binary media excluded` : ''}`
         : `${scannable.length} file(s) selected`)
       setFiles(scannable)
       setError(null)

@@ -59,22 +59,38 @@ export const scannerApi = {
       }),
     })
 
-    // Upload in 500-file chunks for fast throughput while remaining safe for server payload limits
-    const chunkSize = 500
+    // High-speed chunked upload: 1,500 files per chunk with dual-worker concurrency
+    const chunkSize = 1500
+    const batches: File[][] = []
     for (let i = 0; i < fileArray.length; i += chunkSize) {
-      const batch = fileArray.slice(i, i + chunkSize)
-      const formData = new FormData()
-      batch.forEach((file) => formData.append('files', file, getRelPath(file)))
-      await apiRequest<{ uploaded_files: number }>(`/code-scans/upload/${job.id}/chunk`, {
-        method: 'POST',
-        body: formData,
-      })
-      onProgress?.({
-        uploaded: Math.min(i + batch.length, fileArray.length),
-        total: fileArray.length,
-        stage: 'uploading',
-      })
+      batches.push(fileArray.slice(i, i + chunkSize))
     }
+
+    let uploadedCount = 0
+    let activeBatchIndex = 0
+    const concurrency = 2
+
+    const uploadWorker = async (): Promise<void> => {
+      while (activeBatchIndex < batches.length) {
+        const currentIdx = activeBatchIndex++
+        const batch = batches[currentIdx]
+        const formData = new FormData()
+        batch.forEach((file) => formData.append('files', file, getRelPath(file)))
+        await apiRequest<{ uploaded_files: number }>(`/code-scans/upload/${job.id}/chunk`, {
+          method: 'POST',
+          body: formData,
+        })
+        uploadedCount += batch.length
+        onProgress?.({
+          uploaded: Math.min(uploadedCount, fileArray.length),
+          total: fileArray.length,
+          stage: 'uploading',
+        })
+      }
+    }
+
+    const workers = Array.from({ length: Math.min(concurrency, batches.length) }, () => uploadWorker())
+    await Promise.all(workers)
 
     onProgress?.({ uploaded: fileArray.length, total: fileArray.length, stage: 'analyzing' })
     return apiRequest<ScanJob>(`/code-scans/upload/${job.id}/execute`, {

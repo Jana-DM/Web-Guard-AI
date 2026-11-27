@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -301,17 +303,25 @@ def scan_file_for_sensitive_info(file_path: Path, relative_name: str) -> list[Se
 def scan_project_for_sensitive_info(workspace: Path, scannable_files: list[Path]) -> list[SensitiveFinding]:
     """
     Scan all supported project files (including hidden .env files) for sensitive info.
-    Does not stop after finding the first secret; continues across the entire project.
+    Does not stop after finding the first secret; continues across the entire project in parallel.
     """
     root = workspace.resolve()
     all_findings: list[SensitiveFinding] = []
 
-    for fpath in scannable_files:
+    def _scan_one(fpath: Path) -> list[SensitiveFinding]:
         try:
             rel = fpath.resolve().relative_to(root).as_posix()
         except ValueError:
             rel = fpath.name
-        findings = scan_file_for_sensitive_info(fpath, rel)
-        all_findings.extend(findings)
+        return scan_file_for_sensitive_info(fpath, rel)
+
+    if len(scannable_files) > 100:
+        workers = min(16, (os.cpu_count() or 4) * 2)
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            for findings in executor.map(_scan_one, scannable_files):
+                all_findings.extend(findings)
+    else:
+        for fpath in scannable_files:
+            all_findings.extend(_scan_one(fpath))
 
     return all_findings

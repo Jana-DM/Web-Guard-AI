@@ -38,7 +38,7 @@ def _run_scan_in_background(scan_id: str, workspace_path: str) -> None:
 
 class ChunkedUploadInitRequest(BaseModel):
     target_label: str = Field(default="uploaded_folder", max_length=255)
-    total_files: int = Field(ge=1, le=50000)
+    total_files: int = Field(ge=1, le=200000)
 
 
 def _format_upload_label(files: list[UploadFile]) -> str:
@@ -154,15 +154,20 @@ async def upload_code_chunk(
         content = await f.read()
         file_tuples.append((f.filename or "uploaded_file.py", content))
 
+    summary = dict(job.summary or {})
+    current_bytes = int(summary.get("uploaded_bytes", 0))
+
     try:
-        append_files_to_workspace(Path(job.source_path), file_tuples, cleanup_on_error=False)
+        new_total_bytes = append_files_to_workspace(
+            Path(job.source_path), file_tuples, cleanup_on_error=False, current_size=current_bytes
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    summary = dict(job.summary or {})
     uploaded = int(summary.get("uploaded_files", 0)) + len(file_tuples)
     expected = max(int(summary.get("expected_files", uploaded)), 1)
     summary["uploaded_files"] = uploaded
+    summary["uploaded_bytes"] = new_total_bytes
     job.summary = summary
     job.progress = min(14, int((uploaded / expected) * 14))
     db.commit()

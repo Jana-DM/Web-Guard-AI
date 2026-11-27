@@ -8,26 +8,8 @@ from pathlib import Path
 from typing import Any
 
 EXCLUDED_DIR_NAMES = {
-    "node_modules",
     ".git",
-    "dist",
-    "build",
-    "coverage",
-    ".venv",
-    "venv",
-    "env",
     "__pycache__",
-    ".next",
-    ".nuxt",
-    ".output",
-    ".turbo",
-    ".cache",
-    ".parcel-cache",
-    ".pytest_cache",
-    ".mypy_cache",
-    ".tox",
-    ".idea",
-    ".vscode",
 }
 
 BINARY_EXTENSIONS = {
