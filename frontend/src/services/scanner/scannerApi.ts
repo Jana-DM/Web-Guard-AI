@@ -59,7 +59,8 @@ export const scannerApi = {
       }),
     })
 
-    const chunkSize = 250
+    // Upload in 500-file chunks for fast throughput while remaining safe for server payload limits
+    const chunkSize = 500
     for (let i = 0; i < fileArray.length; i += chunkSize) {
       const batch = fileArray.slice(i, i + chunkSize)
       const formData = new FormData()

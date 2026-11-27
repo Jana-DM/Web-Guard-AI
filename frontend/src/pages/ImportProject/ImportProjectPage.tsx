@@ -54,6 +54,10 @@ async function readEntry(entry: any, base = ''): Promise<File[]> {
       }, () => resolve([]))
     )
   } else if (entry.isDirectory) {
+    // CRITICAL OPTIMIZATION: Never traverse node_modules, .git, .venv, or build folders
+    if (isSkipDir(entry.name)) {
+      return []
+    }
     const reader = entry.createReader()
     const all: any[] = []
     const readBatch = async (): Promise<any[]> => {
@@ -63,7 +67,11 @@ async function readEntry(entry: any, base = ''): Promise<File[]> {
     }
     const entries = await readBatch()
     const nextBase = base ? `${base}/${entry.name}` : entry.name
-    const nested = await Promise.all(entries.map((e: any) => readEntry(e, nextBase)))
+    const nested = await Promise.all(
+      entries
+        .filter((e: any) => !isSkipDir(e.name))
+        .map((e: any) => readEntry(e, nextBase))
+    )
     return nested.flat()
   }
   return []
@@ -102,22 +110,27 @@ export const ImportProjectPage: React.FC = () => {
       const scannable: File[] = []
       let skip = 0
       for (const f of all) {
-        const parts = getRelPath(f).split('/')
-        if (isFolder && parts.slice(0, -1).some(isSkipDir)) { skip++; continue }
+        const rel = getRelPath(f)
+        const parts = rel.split('/')
+        // ALWAYS exclude node_modules, .git, .venv, dist, build, etc.
+        if (parts.some(isSkipDir) || rel.includes('/node_modules/') || rel.includes('/.git/') || rel.includes('/dist/')) {
+          skip++
+          continue
+        }
         if (isScannable(f)) scannable.push(f)
         else skip++
       }
       setExcluded(skip)
       if (!scannable.length) {
-        setError(`No web source files found (${all.length} files scanned, ${skip} non-code skipped). Select a web development project folder.`)
+        setError(`No web source files found (${all.length} files scanned, ${skip} non-code/system files skipped). Select a web development project folder.`)
         setFiles([])
         setFolderLabel(null)
         return
       }
       const first = getRelPath(scannable[0])
-      const folder = isFolder && first.includes('/') ? first.split('/')[0] : null
+      const folder = first.includes('/') ? first.split('/')[0] : null
       setFolderLabel(folder
-        ? `${folder}  ·  ${scannable.length} source files  ·  ${skip} non-code skipped`
+        ? `${folder}  ·  ${scannable.length} source files  ·  ${skip} system/binary skipped`
         : `${scannable.length} file(s) selected`)
       setFiles(scannable)
       setError(null)
