@@ -78,6 +78,8 @@ export const ImportProjectPage: React.FC = () => {
   const fileRef = useRef<HTMLInputElement | null>(null)
 
   const [isDragging, setIsDragging] = useState(false)
+  const [isReadingFolder, setIsReadingFolder] = useState(false)
+  const [readingStatusText, setReadingStatusText] = useState('Reading project folder structure...')
   const [files, setFiles] = useState<File[]>([])
   const [folderLabel, setFolderLabel] = useState<string | null>(null)
   const [excluded, setExcluded] = useState(0)
@@ -89,45 +91,64 @@ export const ImportProjectPage: React.FC = () => {
   const [branch, setBranch] = useState('')
 
   // ── process dropped/picked files ──────────────────────────────────────────
-  const processFiles = (all: File[], isFolder: boolean) => {
-    const scannable: File[] = []
-    let skip = 0
-    for (const f of all) {
-      const parts = getRelPath(f).split('/')
-      if (isFolder && parts.slice(0, -1).some(isSkipDir)) { skip++; continue }
-      if (isScannable(f)) scannable.push(f)
-      else skip++
+  const processFiles = async (all: File[], isFolder: boolean) => {
+    setIsReadingFolder(true)
+    setReadingStatusText(`Cataloging ${all.length} files and filtering system folders...`)
+
+    // Allow UI to render the loading spinner
+    await new Promise((resolve) => setTimeout(resolve, 80))
+
+    try {
+      const scannable: File[] = []
+      let skip = 0
+      for (const f of all) {
+        const parts = getRelPath(f).split('/')
+        if (isFolder && parts.slice(0, -1).some(isSkipDir)) { skip++; continue }
+        if (isScannable(f)) scannable.push(f)
+        else skip++
+      }
+      setExcluded(skip)
+      if (!scannable.length) {
+        setError(`No web source files found (${all.length} files scanned, ${skip} non-code skipped). Select a web development project folder.`)
+        setFiles([])
+        setFolderLabel(null)
+        return
+      }
+      const first = getRelPath(scannable[0])
+      const folder = isFolder && first.includes('/') ? first.split('/')[0] : null
+      setFolderLabel(folder
+        ? `${folder}  ·  ${scannable.length} source files  ·  ${skip} non-code skipped`
+        : `${scannable.length} file(s) selected`)
+      setFiles(scannable)
+      setError(null)
+    } finally {
+      setIsReadingFolder(false)
     }
-    setExcluded(skip)
-    if (!scannable.length) {
-      setError(`No web source files found (${all.length} files scanned, ${skip} non-code skipped). Select a web development project folder.`)
-      setFiles([])
-      setFolderLabel(null)
-      return
-    }
-    const first = getRelPath(scannable[0])
-    const folder = isFolder && first.includes('/') ? first.split('/')[0] : null
-    setFolderLabel(folder
-      ? `${folder}  ·  ${scannable.length} source files  ·  ${skip} non-code skipped`
-      : `${scannable.length} file(s) selected`)
-    setFiles(scannable)
-    setError(null)
   }
 
-  const onDragOver = (e: React.DragEvent) => { e.preventDefault(); if (!isDragging) setIsDragging(true) }
+  const onDragOver = (e: React.DragEvent) => { e.preventDefault(); if (!isDragging && !isReadingFolder) setIsDragging(true) }
   const onDragLeave = (e: React.DragEvent) => { e.preventDefault(); setIsDragging(false) }
   const onDrop = async (e: React.DragEvent) => {
     e.preventDefault(); setIsDragging(false)
-    const items = e.dataTransfer.items
-    if (items?.length) {
-      const all: File[] = []; let isDir = false
-      for (let i = 0; i < items.length; i++) {
-        const entry = (items[i] as any).webkitGetAsEntry?.()
-        if (entry) { if (entry.isDirectory) isDir = true; all.push(...await readEntry(entry)) }
+    if (isReadingFolder) return
+    setIsReadingFolder(true)
+    setReadingStatusText('Reading dropped folder structure...')
+
+    try {
+      const items = e.dataTransfer.items
+      if (items?.length) {
+        const all: File[] = []; let isDir = false
+        for (let i = 0; i < items.length; i++) {
+          const entry = (items[i] as any).webkitGetAsEntry?.()
+          if (entry) { if (entry.isDirectory) isDir = true; all.push(...await readEntry(entry)) }
+        }
+        if (all.length) { await processFiles(all, isDir); return }
       }
-      if (all.length) { processFiles(all, isDir); return }
+      if (e.dataTransfer.files?.length) await processFiles(Array.from(e.dataTransfer.files), false)
+    } catch (err: any) {
+      setError(err?.message || 'Failed to read dropped folder.')
+      setIsReadingFolder(false)
     }
-    if (e.dataTransfer.files?.length) processFiles(Array.from(e.dataTransfer.files), false)
   }
 
   // ── START — just store files in context ref, then navigate ────────────────
@@ -209,17 +230,33 @@ export const ImportProjectPage: React.FC = () => {
           >
             <input ref={folderRef} type="file" multiple className="hidden"
               {...({ webkitdirectory: '', directory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
-              onChange={e => { if (e.target.files) processFiles(Array.from(e.target.files), true); e.target.value = '' }} />
+              onChange={e => { if (e.target.files) void processFiles(Array.from(e.target.files), true); e.target.value = '' }} />
             <input ref={fileRef} type="file" multiple className="hidden"
               accept=".html,.htm,.css,.scss,.sass,.less,.py,.js,.jsx,.mjs,.cjs,.ts,.tsx,.php,.vue,.svelte,.sql,.zip,.json,.txt,.toml,.env,.env.*,.gitignore"
-              onChange={e => { if (e.target.files) processFiles(Array.from(e.target.files), false); e.target.value = '' }} />
+              onChange={e => { if (e.target.files) void processFiles(Array.from(e.target.files), false); e.target.value = '' }} />
 
-            <div className={`transition-transform duration-200 ${isDragging ? 'scale-110' : ''}`}>
-              <FolderOpen className={`w-14 h-14 mx-auto mb-3 ${isDragging ? 'text-cyan-300 animate-bounce' : files.length ? 'text-emerald-400' : 'text-cyan-400/60'}`} />
-            </div>
-
-            {files.length > 0 ? (
+            {isReadingFolder ? (
+              <div className="py-8 flex flex-col items-center justify-center space-y-4">
+                <div className="relative w-16 h-16">
+                  <div className="w-16 h-16 rounded-full border-4 border-slate-800 border-t-cyan-400 animate-spin" />
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <FolderOpen className="w-6 h-6 text-cyan-400 animate-pulse" />
+                  </div>
+                </div>
+                <div className="space-y-1 text-center">
+                  <p className="text-base font-bold text-cyan-300 tracking-wide animate-pulse">
+                    Loading &amp; Reading Project Folder...
+                  </p>
+                  <p className="text-xs text-slate-400 font-mono">
+                    {readingStatusText}
+                  </p>
+                </div>
+              </div>
+            ) : files.length > 0 ? (
               <>
+                <div className="transition-transform duration-200">
+                  <FolderOpen className="w-14 h-14 mx-auto mb-3 text-emerald-400" />
+                </div>
                 <p className="text-base font-semibold text-emerald-300">✅ Project Ready to Scan!</p>
                 <p className="text-sm text-slate-300 mt-1">{folderLabel}</p>
                 {excluded > 0 && <p className="text-xs text-slate-500 mt-1">{excluded} non-code / system files auto-excluded</p>}
@@ -234,6 +271,9 @@ export const ImportProjectPage: React.FC = () => {
               </>
             ) : (
               <>
+                <div className={`transition-transform duration-200 ${isDragging ? 'scale-110' : ''}`}>
+                  <FolderOpen className={`w-14 h-14 mx-auto mb-3 ${isDragging ? 'text-cyan-300 animate-bounce' : 'text-cyan-400/60'}`} />
+                </div>
                 <p className="text-base font-semibold text-slate-200">
                   {isDragging ? 'Drop Your Project Folder Here!' : 'Drag & Drop Your Project Folder'}
                 </p>
