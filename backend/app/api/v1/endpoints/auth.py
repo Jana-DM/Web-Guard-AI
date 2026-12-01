@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.security import (
@@ -27,7 +27,7 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 def register(payload: UserRegisterRequest, request: Request, db: Session = Depends(get_db)):
     exists = (
         db.query(User)
-        .filter(or_(User.email == payload.email.lower(), User.username == payload.username))
+        .filter(or_(User.email == payload.email.lower(), func.lower(User.username) == payload.username.strip().lower()))
         .first()
     )
     if exists:
@@ -67,7 +67,7 @@ def login(payload: UserLoginRequest, request: Request, db: Session = Depends(get
     ident = payload.email_or_username.strip()
     user = (
         db.query(User)
-        .filter(or_(User.email == ident.lower(), User.username == ident))
+        .filter(or_(User.email == ident.lower(), func.lower(User.username) == ident.lower()))
         .first()
     )
     if not user or not verify_password(payload.password, user.hashed_password):
