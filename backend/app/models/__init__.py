@@ -9,6 +9,7 @@ from app.models.scan_job import ScanJob
 from app.models.scan_result import ScanResult, TechnologyFingerprint
 from app.models.user import User
 from app.models.vulnerability import Vulnerability
+from app.models.webhook import WebhookConfig, WebhookDeliveryLog
 
 __all__ = [
     "AuditLog",
@@ -26,4 +27,6 @@ __all__ = [
     "User",
     "VerificationResult",
     "Vulnerability",
+    "WebhookConfig",
+    "WebhookDeliveryLog",
 ]

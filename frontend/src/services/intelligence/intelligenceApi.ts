@@ -1,5 +1,5 @@
 import { apiRequest } from '../api/client'
-import type { CVERecord, DashboardSummary, SyncLog } from '../../types'
+import type { CVERecord, DashboardSummary, SyncLog, WebhookConfig, WebhookDeliveryLog } from '../../types'
 
 export const intelligenceApi = {
   getDashboardSummary: () => apiRequest<DashboardSummary>('/dashboard/summary'),
@@ -48,4 +48,36 @@ export const intelligenceApi = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
+  listWebhooks: () => apiRequest<WebhookConfig[]>('/webhooks'),
+  createWebhook: (payload: {
+    name: string
+    provider: 'slack' | 'discord' | 'generic'
+    webhook_url: string
+    signing_secret?: string
+    is_active: boolean
+    min_severity: 'critical' | 'high' | 'medium' | 'low' | 'any'
+    notify_on_secrets: boolean
+    notify_on_code_scan: boolean
+    notify_on_domain_scan: boolean
+  }) =>
+    apiRequest<WebhookConfig>('/webhooks', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateWebhook: (id: string, payload: Record<string, unknown>) =>
+    apiRequest<WebhookConfig>(`/webhooks/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteWebhook: (id: string) =>
+    apiRequest<{ deleted_id: string }>(`/webhooks/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  testWebhook: (id: string) =>
+    apiRequest<{ delivered: boolean; http_status?: number | null; message: string; delivery_log: WebhookDeliveryLog }>(
+      `/webhooks/${encodeURIComponent(id)}/test`,
+      { method: 'POST' }
+    ),
+  listWebhookLogs: (limit = 20) =>
+    apiRequest<WebhookDeliveryLog[]>(`/webhooks/logs?limit=${limit}`),
 }

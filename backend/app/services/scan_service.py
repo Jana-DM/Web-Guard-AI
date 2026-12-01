@@ -25,6 +25,36 @@ from app.models.evidence import EvidenceRecord
 from app.models.scan_job import ScanJob
 from app.models.scan_result import ScanResult, TechnologyFingerprint
 from app.models.vulnerability import Vulnerability
+from app.services.webhook_service import dispatch_scan_webhooks
+
+
+def _compute_severity_breakdown(active_vulns: list[Vulnerability]) -> dict[str, int]:
+    return {
+        "critical": sum(1 for v in active_vulns if v.severity == "critical"),
+        "high": sum(1 for v in active_vulns if v.severity == "high"),
+        "medium": sum(1 for v in active_vulns if v.severity == "medium"),
+        "low": sum(1 for v in active_vulns if v.severity == "low"),
+        "info": sum(1 for v in active_vulns if v.severity == "info"),
+    }
+
+
+def _safe_dispatch_webhooks(
+    db: Session,
+    scan_job: ScanJob,
+    active_vulns: list[Vulnerability],
+    severity_breakdown: dict[str, int],
+    sensitive_count: int = 0,
+) -> None:
+    try:
+        dispatch_scan_webhooks(
+            db=db,
+            scan_job=scan_job,
+            active_vulns=active_vulns,
+            severity_breakdown=severity_breakdown,
+            sensitive_count=sensitive_count,
+        )
+    except Exception:
+        pass
 
 
 def _persist_validated_findings(
@@ -116,6 +146,8 @@ def execute_domain_scan_job(
 
         validated = validate_and_classify_findings(report["raw_findings"])
         vulns = _persist_validated_findings(db, scan_job, validated, target_id=target.id)
+        active_vulns = [v for v in vulns if v.classification != "NOT REPRODUCED"]
+        sev_breakdown = _compute_severity_breakdown(active_vulns)
 
         scan_job.status = "completed"
         scan_job.progress = 100
@@ -127,10 +159,12 @@ def execute_domain_scan_job(
             "technologies_detected": len(report["fingerprints"]),
             "total_findings": len(vulns),
             "confirmed_findings": sum(1 for v in vulns if v.classification == "CONFIRMED"),
+            "severity_breakdown": sev_breakdown,
             "correlated_cves": len(correlations),
         }
         db.commit()
         db.refresh(scan_job)
+        _safe_dispatch_webhooks(db, scan_job, active_vulns, sev_breakdown, sensitive_count=0)
         return scan_job
     except Exception as exc:
         scan_job.status = "failed"
@@ -289,13 +323,7 @@ def execute_code_scan_job(
             "excluded_details": inventory.excluded_summary,
             "sensitive_information_findings": [s.to_dict() for s in sensitive_findings],
             "sensitive_findings_count": len(sensitive_findings),
-            "severity_breakdown": {
-                "critical": sum(1 for v in active_vulns if v.severity == "critical"),
-                "high": sum(1 for v in active_vulns if v.severity == "high"),
-                "medium": sum(1 for v in active_vulns if v.severity == "medium"),
-                "low": sum(1 for v in active_vulns if v.severity == "low"),
-                "info": sum(1 for v in active_vulns if v.severity == "info"),
-            },
+            "severity_breakdown": _compute_severity_breakdown(active_vulns),
             "classification_breakdown": {
                 "confirmed": sum(1 for v in active_vulns if v.classification == "CONFIRMED"),
                 "potential": sum(1 for v in active_vulns if v.classification == "POTENTIAL"),
@@ -322,6 +350,13 @@ def execute_code_scan_job(
         scan_job.summary = summary_payload
         db.commit()
         db.refresh(scan_job)
+        _safe_dispatch_webhooks(
+            db,
+            scan_job,
+            active_vulns,
+            summary_payload["severity_breakdown"],
+            sensitive_count=len(sensitive_findings),
+        )
         return scan_job
     except Exception as exc:
         scan_job.status = "failed"

@@ -150,3 +150,36 @@ export interface RemediationRecord {
   applied_at?: string | null
   created_at: string
 }
+
+export type WebhookProvider = 'slack' | 'discord' | 'generic'
+export type WebhookSeverityThreshold = 'critical' | 'high' | 'medium' | 'low' | 'any'
+
+export interface WebhookConfig {
+  id: string
+  name: string
+  provider: WebhookProvider
+  webhook_url_masked: string
+  has_signing_secret: boolean
+  is_active: boolean
+  min_severity: WebhookSeverityThreshold
+  notify_on_secrets: boolean
+  notify_on_code_scan: boolean
+  notify_on_domain_scan: boolean
+  last_triggered_at?: string | null
+  last_status?: string | null
+  last_error?: string | null
+  created_at: string
+}
+
+export interface WebhookDeliveryLog {
+  id: string
+  webhook_id: string
+  webhook_name?: string | null
+  scan_job_id?: string | null
+  event_type: string
+  status: string
+  http_status?: number | null
+  response_excerpt?: string | null
+  payload_summary: Record<string, unknown>
+  delivered_at: string
+}

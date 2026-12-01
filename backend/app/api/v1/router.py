@@ -16,6 +16,7 @@ from app.api.v1.endpoints import (
     validation,
     verification,
     vulnerabilities,
+    webhooks,
 )
 
 api_router = APIRouter()
@@ -34,3 +35,4 @@ api_router.include_router(remediation.router)
 api_router.include_router(verification.router)
 api_router.include_router(reports.router)
 api_router.include_router(settings.router)
+api_router.include_router(webhooks.router)
