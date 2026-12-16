@@ -39,8 +39,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: Install and typecheck/build
+      - name: Install, lint, test, and build
         run: |
           npm ci
           npm run lint
+          npm test
           npm run build

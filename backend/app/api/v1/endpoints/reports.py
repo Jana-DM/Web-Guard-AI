@@ -53,4 +53,5 @@ def download_report(filename: str, _current_user: User = Depends(get_current_use
         raise ResourceNotFoundError("Report") from exc
     if not target.exists():
         raise ResourceNotFoundError("Report")
-    return FileResponse(path=target, filename=target.name)
+    media_type = "application/pdf" if target.suffix.lower() == ".pdf" else None
+    return FileResponse(path=target, filename=target.name, media_type=media_type)

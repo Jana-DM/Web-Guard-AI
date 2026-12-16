@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 class ReportGenerateRequest(BaseModel):
     scan_job_id: Optional[str] = None
     project_id: Optional[str] = None
-    format: str = Field(default="markdown", pattern="^(json|markdown|html)$")
+    format: str = Field(default="markdown", pattern="^(json|markdown|html|pdf)$")
     include_non_confirmed: bool = True
 
 

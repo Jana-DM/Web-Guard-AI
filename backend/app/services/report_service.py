@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 import html
+import io
 import json
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from sqlalchemy.orm import Session, joinedload
 
@@ -75,6 +81,57 @@ def build_report_payload(
     }
 
 
+def _render_pdf_bytes(payload: dict[str, Any]) -> bytes:
+    """Render a security assessment report payload into PDF bytes."""
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=letter, title="Web Guard AI Security Report")
+    styles = getSampleStyleSheet()
+    story: list[Any] = [
+        Paragraph("Web Guard AI — Security Assessment Report", styles["Title"]),
+        Spacer(1, 8),
+        Paragraph(f"Generated: {html.escape(str(payload['generated_at']))}", styles["Normal"]),
+        Spacer(1, 12),
+        Paragraph("Executive Summary", styles["Heading2"]),
+        Paragraph(html.escape(str(payload["executive_summary"])), styles["BodyText"]),
+        Spacer(1, 12),
+        Paragraph("Validated Findings", styles["Heading2"]),
+    ]
+
+    table_data: list[list[Any]] = [["Severity", "Classification", "Title", "Location", "Confidence"]]
+    for f in payload["findings"]:
+        table_data.append(
+            [
+                html.escape(str(f["severity"]).upper()),
+                html.escape(str(f["classification"])),
+                Paragraph(html.escape(str(f["title"])), styles["BodyText"]),
+                Paragraph(html.escape(str(f["location"])), styles["BodyText"]),
+                f"{f['confidence_score']:.0%}",
+            ]
+        )
+
+    if len(table_data) == 1:
+        story.append(Paragraph("No findings recorded for this assessment.", styles["BodyText"]))
+    else:
+        table = Table(table_data, colWidths=[62, 92, 150, 145, 65], repeatRows=1)
+        table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
+                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("FONTSIZE", (0, 0), (-1, -1), 8),
+                    ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+                ]
+            )
+        )
+        story.append(table)
+
+    doc.build(story)
+    return buffer.getvalue()
+
+
 def generate_report_file(
     db: Session,
     report_format: str = "markdown",
@@ -112,6 +169,20 @@ def generate_report_file(
             "<table><thead><tr><th>Severity</th><th>Classification</th><th>Title</th><th>Location</th><th>Confidence</th></tr></thead>"
             f"<tbody>{rows_html}</tbody></table></body></html>"
         )
+    elif report_format == "pdf":
+        filename = f"webguard_report_{report_id}.pdf"
+        pdf_bytes = _render_pdf_bytes(payload)
+        out_path = reports_dir / filename
+        out_path.write_bytes(pdf_bytes)
+        return {
+            "report_id": report_id,
+            "filename": filename,
+            "format": report_format,
+            "download_url": f"/api/v1/reports/{filename}/download",
+            "metrics": payload["metrics"],
+            "executive_summary": payload["executive_summary"],
+            "preview": f"PDF report generated ({len(pdf_bytes)} bytes, {payload['metrics']['total_findings']} findings).",
+        }
     else:
         filename = f"webguard_report_{report_id}.md"
         lines = [
